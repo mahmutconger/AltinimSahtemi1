@@ -24,7 +24,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
+import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
 
 // Kütüphane Veri Modeli - Tamamen korundu
 data class RecordItem(
@@ -34,7 +36,8 @@ data class RecordItem(
     val time: String,
     val details: String,
     val color: Color,
-    val dateGroup: String // "BUGÜN" veya "DÜN"
+    val dateGroup: String, // "BUGÜN" veya "DÜN"
+    val audioFilePath: String? = null // Bu tarama sırasında kaydedilen .m4a dosyasının tam yolu; oynatma için kullanılır
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,7 +46,8 @@ fun GoldLibraryScreen(
     records: List<RecordItem>,
     onNavigateToRecord: () -> Unit,
     onNavigateToTab: (route: String) -> Unit,
-    onNavigateToProfile: () -> Unit
+    onNavigateToProfile: () -> Unit,
+    viewModel: MainViewModel = viewModel()
 ) {
     var searchText by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("Tümü") }
@@ -51,6 +55,11 @@ fun GoldLibraryScreen(
     // Detay penceresi için durum yönetimleri
     var selectedRecordForDetail by remember { mutableStateOf<RecordItem?>(null) }
     var showDetailDialog by remember { mutableStateOf(false) }
+
+    // Ekrandan tamamen ayrılırken (ör. alt bar ile başka sekmeye geçilirken) çalan sesin arkada devam etmemesi için durdurulur
+    DisposableEffect(Unit) {
+        onDispose { viewModel.stopPlayback() }
+    }
 
     val filters = listOf("Tümü", "24 Ayar", "22 Ayar", "14 Ayar", "Sahte")
 
@@ -331,8 +340,16 @@ fun GoldLibraryScreen(
         val record = selectedRecordForDetail!!
         val isFake = record.color == Color(0xFFDC2626)
 
+        // Bu kaydın sesi şu an çalıyor mu? (viewModel.playingFilePath, ekranda seçili olan diyalogdaki dosyayla karşılaştırılır)
+        val playingFilePath by viewModel.playingFilePath.collectAsState()
+        val isAudioPlaying by viewModel.isAudioPlaying.collectAsState()
+        val isThisRecordPlaying = isAudioPlaying && playingFilePath == record.audioFilePath
+
         AlertDialog(
-            onDismissRequest = { showDetailDialog = false },
+            onDismissRequest = {
+                viewModel.stopPlayback()
+                showDetailDialog = false
+            },
             containerColor = Color(0xFFFFFDF9),
             titleContentColor = darkBrownText,
             textContentColor = mutedGray,
@@ -342,6 +359,40 @@ fun GoldLibraryScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Mikrofon tını darbe frekans genliği sonuçları aşağıda listelenmiştir.", fontSize = 13.sp, color = mutedGray)
+
+                    // Kayıt Dinleme Butonu: bu kayda ait gerçek .m4a dosyasını MainViewModel -> AudioPlayerManager üzerinden çalar/duraklatır
+                    val audioFilePath = record.audioFilePath
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFD4AF37).copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = audioFilePath != null) {
+                                audioFilePath?.let { viewModel.togglePlayback(it) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0xFFD4AF37).copy(alpha = if (audioFilePath != null) 0.9f else 0.3f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (isThisRecordPlaying) "⏸️" else "▶️", fontSize = 15.sp)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = when {
+                                audioFilePath == null -> "Bu kayıt için ses dosyası bulunamadı"
+                                isThisRecordPlaying -> "Kayıt çalınıyor - duraklatmak için dokun"
+                                else -> "Kaydı dinlemek için dokun"
+                            },
+                            color = darkBrownText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
                     HorizontalDivider(color = Color(0xFFD4AF37).copy(alpha = 0.2f), thickness = 1.dp)
 
@@ -364,7 +415,10 @@ fun GoldLibraryScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDetailDialog = false }) {
+                TextButton(onClick = {
+                    viewModel.stopPlayback()
+                    showDetailDialog = false
+                }) {
                     Text("Kapat", color = Color(0xFFA67C1E), fontWeight = FontWeight.Bold)
                 }
             }

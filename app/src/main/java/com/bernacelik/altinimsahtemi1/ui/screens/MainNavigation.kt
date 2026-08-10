@@ -1,10 +1,8 @@
 package com.bernacelik.altinimsahtemi1.ui.screens
 
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -12,24 +10,18 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.bernacelik.altinimsahtemi1.ui.theme.AltinimSahtemi1Theme
 import com.bernacelik.altinimsahtemi1.ui.theme.GoldPrimary
-
-class MainNavigation : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            // Global tema yöneticisini burada başlatıyoruz (Aydınlık mod sabit)
-            AppRootWithTheme()
-        }
-    }
-}
+import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
 
 @Composable
 fun AppRootWithTheme() {
     // TÜM UYGULAMA SABİT LÜKS AYDINLIK TEMA SARMALAYICISI İÇİNDE ÇALIŞIR
     AltinimSahtemi1Theme(darkTheme = false) {
         val navController = rememberNavController()
-        val libraryRecords = remember { mutableStateListOf<RecordItem>() }
-        var isKuyumcuUser by remember { mutableStateOf(false) }
+        // MainViewModel Activity/NavHost seviyesinde tek sefer oluşturulur ve tüm ekranlara parametre olarak aktarılır.
+        // Böylece libraryRecords ve isKuyumcuUser gibi global durumlar ekran döndürme (configuration change) sırasında kaybolmaz.
+        val mainViewModel: MainViewModel = viewModel()
+        val libraryRecords by mainViewModel.libraryRecords.collectAsState()
+        val isKuyumcuUser by mainViewModel.isKuyumcuUser.collectAsState()
 
         NavHost(navController = navController, startDestination = "welcome") {
 
@@ -59,8 +51,10 @@ fun AppRootWithTheme() {
             composable("register") {
                 RegisterScreen(
                     onNavigateBack = { navController.popBackStack() },
-                    onRegisterSuccess = { email, password, isJeweler ->
-                        isKuyumcuUser = isJeweler
+                    onRegisterSuccess = { registeredName, registeredEmail, isJeweler ->
+                        // Firebase hesabı AuthViewModel/FirebaseAuthRepositoryImpl içinde zaten oluşturuldu;
+                        // burada sadece uygulama içi rol bilgisiyle bir sonraki adıma geçiliyor.
+                        mainViewModel.setKuyumcuUser(isJeweler)
                         navController.navigate("email_verification/$isJeweler") { popUpTo("register") { inclusive = true } }
                     }
                 )
@@ -71,7 +65,7 @@ fun AppRootWithTheme() {
                 arguments = listOf(navArgument("isKuyumcu") { type = NavType.BoolType })
             ) { backStackEntry ->
                 val isKuyumcuArg = backStackEntry.arguments?.getBoolean("isKuyumcu") ?: false
-                LaunchedEffect(isKuyumcuArg) { isKuyumcuUser = isKuyumcuArg }
+                LaunchedEffect(isKuyumcuArg) { mainViewModel.setKuyumcuUser(isKuyumcuArg) }
                 EmailVerificationScreen(
                     email = "can@ornek.com",
                     onVerifySuccess = {
@@ -99,7 +93,7 @@ fun AppRootWithTheme() {
                 val m = backStackEntry.arguments?.getString("material") ?: "24K"
                 val o = backStackEntry.arguments?.getString("objectType") ?: "Gram"
                 val s = backStackEntry.arguments?.getString("surface") ?: "Mermer"
-                EnvironmentControlScreen(m, o, s, { navController.popBackStack() }, { navController.navigate("audio_record/$m/$o/$s") }, { navController.navigate("profile") })
+                EnvironmentControlScreen(m, o, s, { navController.popBackStack() }, { navController.navigate("audio_record/$m/$o/$s") }, { navController.navigate("profile") }, mainViewModel)
             }
 
             composable(
@@ -109,7 +103,7 @@ fun AppRootWithTheme() {
                 val m = backStackEntry.arguments?.getString("material") ?: "24K"
                 val o = backStackEntry.arguments?.getString("objectType") ?: "Gram"
                 val s = backStackEntry.arguments?.getString("surface") ?: "Mermer"
-                AudioRecordScreen(m, o, s, { navController.popBackStack() }, { dur -> navController.navigate("audio_result/$m/$o/$s/$dur") }, { navController.navigate("profile") })
+                AudioRecordScreen(m, o, s, { navController.popBackStack() }, { dur -> navController.navigate("audio_result/$m/$o/$s/$dur") }, { navController.navigate("profile") }, mainViewModel)
             }
 
             composable(
@@ -120,7 +114,17 @@ fun AppRootWithTheme() {
                 val o = backStackEntry.arguments?.getString("objectType") ?: "Gram"
                 val s = backStackEntry.arguments?.getString("surface") ?: "Mermer"
                 val d = backStackEntry.arguments?.getString("duration") ?: "00:00:00"
-                AudioResultScreen(m, o, { navController.navigate("record_review/$m/$o/$s/$d") }, { navController.navigate("home") { popUpTo("home") { inclusive = true } } })
+                AudioResultScreen(
+                    material = m,
+                    objectType = o,
+                    onNavigateToReview = { navController.navigate("record_review/$m/$o/$s/$d") },
+                    onNavigateToHome = {
+                        // Kullanıcı kaydetmeden akıştan çıkıyor: henüz Room'a kaydedilmemiş .m4a dosyası silinir
+                        mainViewModel.deleteLastRecordedFile()
+                        navController.navigate("home") { popUpTo("home") { inclusive = true } }
+                    },
+                    viewModel = mainViewModel
+                )
             }
 
             composable(
@@ -131,25 +135,42 @@ fun AppRootWithTheme() {
                 val o = backStackEntry.arguments?.getString("objectType") ?: "Gram"
                 val s = backStackEntry.arguments?.getString("surface") ?: "Mermer"
                 val d = backStackEntry.arguments?.getString("duration") ?: "00:00:00"
-                RecordReviewScreen(d, {
-                    libraryRecords.add(
-                        0,
-                        RecordItem(
-                            id = libraryRecords.size + 1,
-                            material = m,
-                            objectType = o,
-                            time = d,
-                            details = "$s zemin taraması",
-                            color = GoldPrimary,
-                            dateGroup = "BUGÜN"
+                RecordReviewScreen(
+                    duration = d,
+                    audioFilePath = mainViewModel.lastRecordedFilePath,
+                    onSaveAndUpload = {
+                        mainViewModel.addLibraryRecord(
+                            RecordItem(
+                                id = 0, // MainViewModel.addLibraryRecord gerçek id'yi kendisi atar
+                                material = m,
+                                objectType = o,
+                                time = d,
+                                details = "$s zemin taraması",
+                                color = GoldPrimary,
+                                dateGroup = "BUGÜN",
+                                audioFilePath = mainViewModel.lastRecordedFilePath
+                            )
                         )
-                    )
-                    navController.navigate("library") { popUpTo("home") { inclusive = false } }
-                }, { navController.navigate("session_setup") { popUpTo("home") { inclusive = false } } }, { navController.navigate("profile") })
+                        navController.navigate("library") { popUpTo("home") { inclusive = false } }
+                    },
+                    onDiscardAndRepeat = {
+                        // "SİL VE TEKRARLA": henüz Room'a kaydedilmemiş .m4a dosyası silinir
+                        mainViewModel.deleteLastRecordedFile()
+                        navController.navigate("session_setup") { popUpTo("home") { inclusive = false } }
+                    },
+                    onNavigateToProfile = { navController.navigate("profile") },
+                    viewModel = mainViewModel
+                )
             }
 
             composable("library") {
-                GoldLibraryScreen(libraryRecords, { navController.navigate("session_setup") }, { route -> navigateToTab(navController, route) }, { navController.navigate("profile") })
+                GoldLibraryScreen(
+                    records = libraryRecords,
+                    onNavigateToRecord = { navController.navigate("session_setup") },
+                    onNavigateToTab = { route -> navigateToTab(navController, route) },
+                    onNavigateToProfile = { navController.navigate("profile") },
+                    viewModel = mainViewModel
+                )
             }
 
             // AYARLAR SAYFASI: Dark mode parametreleri kaldırıldı

@@ -1,5 +1,8 @@
 package com.bernacelik.altinimsahtemi1.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,13 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
-import kotlinx.coroutines.delay
+import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
 
 @Composable
 fun AudioRecordScreen(
@@ -31,38 +36,40 @@ fun AudioRecordScreen(
     surface: String = "Zemin",
     onNavigateBack: () -> Unit = {},
     onNavigateToReview: (duration: String) -> Unit = {},
-    onNavigateToProfile: () -> Unit = {}
+    onNavigateToProfile: () -> Unit = {},
+    viewModel: MainViewModel = viewModel()
 ) {
-    var isRecording by remember { mutableStateOf(false) }
-    var seconds by remember { mutableStateOf(0) }
-    var milliseconds by remember { mutableStateOf(0) }
+    val isRecording by viewModel.isRecording.collectAsState()
+    val seconds by viewModel.recordingSeconds.collectAsState()
+    val milliseconds by viewModel.recordingMilliseconds.collectAsState()
+    // Mikrofondan MediaRecorder.getMaxAmplitude() ile okunan gerçek, yaklaşık dB seviyesi (0..120)
+    val recordingAmplitudeDb by viewModel.recordingAmplitudeDb.collectAsState()
 
-    // Kronometre Sayacı
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            while (isRecording) {
-                delay(10)
-                milliseconds += 10
-                if (milliseconds >= 1000) {
-                    seconds++
-                    milliseconds = 0
-                }
+    // ==================== MİKROFON RUNTIME İZNİ (RECORD_AUDIO) ====================
+    // İzin isteme/gerekçe/kalıcı-red mantığı AudioRecordScreen ve EnvironmentControlScreen arasında
+    // MicrophonePermission.kt içinde paylaşılır (her iki ekran da gerçekten mikrofona erişir).
+    val context = LocalContext.current
+    val micPermission = rememberMicrophonePermissionState()
+    val micPermissionUiState = micPermission.uiState
+
+    // Kayıt sırasında ekran arka plana atılır/kapatılırsa mikrofonun sonsuza dek açık kalmaması için:
+    // Composable kompozisyondan kaldırıldığında hâlâ kayıttaysa ViewModel'e kaydı durdurmasını söylüyoruz.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (viewModel.isRecording.value) {
+                viewModel.stopRecording()
             }
         }
     }
 
     val formattedTime = String.format("%02d:%02d:%02d", seconds / 60, seconds % 60, milliseconds / 10)
 
-    // Canlı Ses Dalgası Simülasyonu için Değerler
-    val infiniteTransition = rememberInfiniteTransition(label = "wave")
-    val waveHeight1 by infiniteTransition.animateFloat(
-        initialValue = 15f, targetValue = if (isRecording) 50f else 15f,
-        animationSpec = infiniteRepeatable(tween(400, easing = LinearEasing), RepeatMode.Reverse), label = "h1"
-    )
-    val waveHeight2 by infiniteTransition.animateFloat(
-        initialValue = 25f, targetValue = if (isRecording) 70f else 25f,
-        animationSpec = infiniteRepeatable(tween(300, easing = LinearEasing), RepeatMode.Reverse), label = "h2"
-    )
+    // Ses Dalgası Görselleştirmesi: artık sabit bir animasyon değil, gerçek mikrofon genliğinden (dB) türetiliyor
+    val amplitudeRatio = (recordingAmplitudeDb / 90f).coerceIn(0f, 1f)
+    val targetWaveHeight1 = if (isRecording) 15f + amplitudeRatio * 55f else 15f
+    val targetWaveHeight2 = if (isRecording) 20f + amplitudeRatio * 65f else 20f
+    val waveHeight1 by animateFloatAsState(targetValue = targetWaveHeight1, animationSpec = tween(120), label = "h1")
+    val waveHeight2 by animateFloatAsState(targetValue = targetWaveHeight2, animationSpec = tween(120), label = "h2")
 
     // Yansımalı lüks altın gradyanı (Butonlar ve vurgular için)
     val luxuryGoldBrush = Brush.horizontalGradient(
@@ -113,7 +120,15 @@ fun AudioRecordScreen(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .clickable { onNavigateBack() }
+                                .clickable {
+                                    // Kayıt hâlâ sürüyorsa önce düzgünce durdurulur (dosyayı diskte tutarak),
+                                    // ardından sonuç ekranına hiç gidilmeden terk edilen .m4a dosyası silinir.
+                                    if (viewModel.isRecording.value) {
+                                        viewModel.stopRecording()
+                                    }
+                                    viewModel.deleteLastRecordedFile()
+                                    onNavigateBack()
+                                }
                                 .padding(end = 16.dp)
                         )
                         Text(
@@ -196,93 +211,108 @@ fun AudioRecordScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Ses Dalgası Paneli
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .background(Color(0xFFFFFDF9), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(waveHeight1, waveHeight2, waveHeight1 * 1.2f, waveHeight2 * 0.8f, waveHeight1).forEach { height ->
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp, height.dp)
-                                .background(Color(0xFFD4AF37), RoundedCornerShape(3.dp))
-                        )
+            if (micPermissionUiState != MicrophonePermissionUiState.GRANTED) {
+                // Mikrofon izni yokken kayıt arayüzü yerine izin isteme paneli gösterilir
+                MicrophonePermissionRequiredPanel(
+                    uiState = micPermissionUiState,
+                    luxuryGoldBrush = luxuryGoldBrush,
+                    darkBrownText = darkBrownText,
+                    mutedGray = mutedGray,
+                    onRequestPermission = micPermission.requestPermission,
+                    onOpenSettings = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                        context.startActivity(intent)
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Telefonu 45° açıyla, 15 cm uzaklıkta tutun",
-                color = darkBrownText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "15 CM • 45° AÇI • CH-1 STEREO",
-                color = mutedGray, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Kronometre
-            Text(
-                text = formattedTime,
-                color = darkBrownText, fontSize = 48.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "• CANLI GİRİŞ • KAZANÇ +12dB • 44.1kHz",
-                color = mutedGray, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(36.dp))
-
-            // Büyük Kayıt Tetikleme Butonu (Yansımalı Altın Degrade Tasarım)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+                )
+            } else {
+                // Ses Dalgası Paneli
                 Box(
                     modifier = Modifier
-                        .size(100.dp)
-                        .background(
-                            brush = luxuryGoldBrush,
-                            shape = CircleShape
-                        )
-                        .clickable {
-                            if (isRecording) {
-                                isRecording = false
-                                onNavigateToReview(formattedTime)
-                            } else {
-                                seconds = 0
-                                milliseconds = 0
-                                isRecording = true
-                            }
-                        },
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .background(Color(0xFFFFFDF9), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Ortadaki Yuvarlak / Kare İkon
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .background(Color(0xFF231F1E), if (isRecording) RoundedCornerShape(6.dp) else CircleShape)
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(waveHeight1, waveHeight2, waveHeight1 * 1.2f, waveHeight2 * 0.8f, waveHeight1).forEach { height ->
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp, height.dp)
+                                    .background(Color(0xFFD4AF37), RoundedCornerShape(3.dp))
+                            )
+                        }
+                    }
                 }
+
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = if (isRecording) "KAYDI DURDURMAK İÇİN DOKUN" else "KAYDA BAŞLAMAK İÇİN DOKUN",
-                    color = mutedGray, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                    text = "Telefonu 45° açıyla, 15 cm uzaklıkta tutun",
+                    color = darkBrownText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "15 CM • 45° AÇI • CH-1 STEREO",
+                    color = mutedGray, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                // Kronometre
+                Text(
+                    text = formattedTime,
+                    color = darkBrownText, fontSize = 48.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "• CANLI GİRİŞ • KAZANÇ +12dB • 44.1kHz",
+                    color = mutedGray, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(36.dp))
+
+                // Büyük Kayıt Tetikleme Butonu (Yansımalı Altın Degrade Tasarım)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(100.dp)
+                            .background(
+                                brush = luxuryGoldBrush,
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                if (isRecording) {
+                                    viewModel.stopRecording()
+                                    onNavigateToReview(formattedTime)
+                                } else {
+                                    viewModel.startRecording()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Ortadaki Yuvarlak / Kare İkon
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .background(Color(0xFF231F1E), if (isRecording) RoundedCornerShape(6.dp) else CircleShape)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = if (isRecording) "KAYDI DURDURMAK İÇİN DOKUN" else "KAYDA BAŞLAMAK İÇİN DOKUN",
+                        color = mutedGray, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(30.dp))

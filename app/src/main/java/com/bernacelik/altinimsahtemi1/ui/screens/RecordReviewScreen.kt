@@ -11,6 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,15 +23,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
+import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
 
 @Composable
 fun RecordReviewScreen(
     duration: String = "00:12",
+    audioFilePath: String? = null,
     onSaveAndUpload: () -> Unit = {},
     onDiscardAndRepeat: () -> Unit = {},
-    onNavigateToProfile: () -> Unit = {}
+    onNavigateToProfile: () -> Unit = {},
+    viewModel: MainViewModel = viewModel()
 ) {
+    // Bu ekranda çalınan dosya, henüz Room'a kaydedilmemiş olan taze kayıttır (audioFilePath parametresi)
+    val playingFilePath by viewModel.playingFilePath.collectAsState()
+    val isAudioPlaying by viewModel.isAudioPlaying.collectAsState()
+    val isThisFilePlaying = isAudioPlaying && playingFilePath == audioFilePath
+
+    // Ekrandan ayrılırken (kaydet, sil-tekrarla veya geri tuşu) mikrofonun/hoparlörün arkada çalmaya devam etmemesi için durdurulur
+    DisposableEffect(Unit) {
+        onDispose { viewModel.stopPlayback() }
+    }
+
     // Yansımalı lüks altın gradyanı
     val luxuryGoldBrush = Brush.horizontalGradient(
         colors = listOf(
@@ -139,14 +156,21 @@ fun RecordReviewScreen(
                         .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Oynatma Butonu
+                    // Oynatma Butonu: gerçek .m4a dosyasını MainViewModel -> AudioPlayerManager üzerinden çalar/duraklatır
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .background(luxuryGoldBrush, CircleShape),
+                            .background(luxuryGoldBrush, CircleShape)
+                            .clickable(enabled = audioFilePath != null) {
+                                audioFilePath?.let { viewModel.togglePlayback(it) }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("▶️", fontSize = 24.sp, modifier = Modifier.padding(start = 4.dp))
+                        Text(
+                            text = if (isThisFilePlaying) "⏸️" else "▶️",
+                            fontSize = 24.sp,
+                            modifier = Modifier.padding(start = if (isThisFilePlaying) 0.dp else 4.dp)
+                        )
                     }
                 }
 

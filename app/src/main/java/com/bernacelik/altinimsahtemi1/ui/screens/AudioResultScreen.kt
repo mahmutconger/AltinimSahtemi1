@@ -19,23 +19,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bernacelik.altinimsahtemi1.audio.AnalysisResultType
 import com.bernacelik.altinimsahtemi1.ui.theme.*
-import kotlinx.coroutines.delay
+import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
 
 @Composable
 fun AudioResultScreen(
     material: String = "24 Ayar Altın",
     objectType: String = "Külçe",
     onNavigateToReview: () -> Unit = {},
-    onNavigateToHome: () -> Unit = {}
+    onNavigateToHome: () -> Unit = {},
+    viewModel: MainViewModel = viewModel()
 ) {
-    // 1. Analiz durumu
-    var isAnalyzing by remember { mutableStateOf(true) }
+    // 1. Analiz durumu: artık sahte bir sayaç değil, ViewModel -> AudioAnalyzerManager'dan gelen gerçek sonuç
+    val isAnalyzing by viewModel.isAnalyzing.collectAsState()
+    val analysisResult by viewModel.analysisResult.collectAsState()
 
-    // 2. Analiz simülasyonu
+    // 2. Ekran açıldığında son kaydedilen .m4a dosyasının analizini başlat
     LaunchedEffect(Unit) {
-        delay(2500)
-        isAnalyzing = false
+        viewModel.analyzeLastRecording()
     }
 
     // Yansımalı lüks altın gradyanı (Butonlar için)
@@ -59,7 +62,9 @@ fun AudioResultScreen(
     val mutedGray = Color(0xFF7A7267)
 
     // 3. Yükleme Ekranı (Lüks Koyu Konsept)
-    if (isAnalyzing) {
+    // analysisResult == null kontrolü: isAnalyzing henüz false'a dönmeden önceki tek karede bile
+    // sonuç ekranının boş/çökmüş bir sonuçla render edilmesini engeller.
+    if (isAnalyzing || analysisResult == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -92,10 +97,9 @@ fun AudioResultScreen(
             }
         }
     } else {
-        // 4. Gerçek Sonuç Ekranı
-        val isReal = !material.contains("Sahte", ignoreCase = true) &&
-                !material.contains("Pirinç", ignoreCase = true) &&
-                !material.contains("Tungsten", ignoreCase = true)
+        // 4. Gerçek Sonuç Ekranı: AudioAnalyzerManager'dan dönen gerçek analiz sonucu kullanılır
+        val result = analysisResult!! // yukarıdaki if bloğu null olmadığını garanti eder
+        val isReal = result.resultType == AnalysisResultType.GENUINE
 
         Column(
             modifier = Modifier
@@ -189,9 +193,9 @@ fun AudioResultScreen(
                     ) {
                         Text(
                             text = if (isReal) {
-                                "Nesne tınısı, veri tabanındaki orijinal rezonans değerleri ile %98.4 oranında eşleşti."
+                                "Nesne tınısı, veri tabanındaki orijinal rezonans değerleri ile %${"%.1f".format(result.matchPercentage)} oranında eşleşti."
                             } else {
-                                "Frekans sönümlenme eğrisinde düzensizlik tespit edildi. Materyal yoğunluğu orijinalinden farklı olabilir."
+                                "Frekans sönümlenme eğrisinde düzensizlik tespit edildi (%${"%.1f".format(result.matchPercentage)} eşleşme). Materyal yoğunluğu orijinalinden farklı olabilir."
                             },
                             color = darkBrownText,
                             fontSize = 14.sp,

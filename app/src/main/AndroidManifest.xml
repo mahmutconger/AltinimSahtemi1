@@ -2,6 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Altın numunelerinin akustik kaydı için mikrofon erişimi gereklidir (Runtime Permission) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Firebase Authentication istekleri (Sign Up/Sign In/Sign Out) internet erişimi gerektirir.
+         Not: Play Services kütüphaneleri bu izni zaten kendi manifest'lerinden birleştirir (merge),
+         ama netlik için burada da açıkça belirtiyoruz. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Mikrofonsuz cihazlarda da uygulamanın kurulabilmesi için bu donanımı zorunlu kılmıyoruz -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
