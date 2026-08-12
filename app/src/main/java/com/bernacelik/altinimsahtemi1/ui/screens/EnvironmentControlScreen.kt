@@ -1,5 +1,8 @@
 package com.bernacelik.altinimsahtemi1.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -19,14 +22,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
-import kotlinx.coroutines.delay
+import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
 import kotlin.math.sin
+
+// Ortamın "sessiz/dengeli" sayılacağı yaklaşık dB eşiği (AudioRecorderManager'ın ürettiği göreceli ölçekte)
+private const val AMBIENT_NOISE_THRESHOLD_DB = 55
 
 @Composable
 fun EnvironmentControlScreen(
@@ -35,15 +43,27 @@ fun EnvironmentControlScreen(
     surface: String = "Ahmet Zemin",
     onNavigateBack: () -> Unit = {},
     onNavigateToNext: () -> Unit = {},
-    onNavigateToProfile: () -> Unit = {}
+    onNavigateToProfile: () -> Unit = {},
+    viewModel: MainViewModel = viewModel()
 ) {
-    // Canlı desibel simülasyonu (30-33 dB arasında tatlı tatlı oynayacak)
-    var currentDb by remember { mutableStateOf(31) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(400)
-            currentDb = (30..33).random()
+    // ==================== MİKROFON RUNTIME İZNİ (RECORD_AUDIO) ====================
+    // Bu ekran, kayda geçmeden önce gerçek ortam gürültüsünü mikrofonla ölçtüğü için
+    // AudioRecordScreen ile aynı paylaşılan izin mantığını kullanır (bkz. MicrophonePermission.kt).
+    val context = LocalContext.current
+    val micPermission = rememberMicrophonePermissionState()
+    val micPermissionUiState = micPermission.uiState
+
+    // Gerçek ortam dB seviyesi: MediaRecorder tabanlı geçici (kaydı diske yazmayan) bir mikrofon oturumundan okunur
+    val currentDb by viewModel.currentDb.collectAsState()
+    val isEnvironmentQuiet = currentDb < AMBIENT_NOISE_THRESHOLD_DB
+
+    // İzin verildiğinde ekran görünür olduğu sürece izlemeyi başlatır; ekrandan ayrılınca (veya izin geri alınınca)
+    // mikrofonu bırakmak için izlemeyi durdurur. Bu, mikrofonun ekran arkasında sonsuza dek açık kalmasını engeller.
+    DisposableEffect(micPermissionUiState) {
+        if (micPermissionUiState == MicrophonePermissionUiState.GRANTED) {
+            viewModel.startEnvironmentMonitoring()
         }
+        onDispose { viewModel.stopEnvironmentMonitoring() }
     }
 
     // Osiloskop dalgasının akması için sonsuz animasyon zamanlayıcısı
@@ -187,135 +207,161 @@ fun EnvironmentControlScreen(
         ) {
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 1. Desibel Ölçüm Çemberi
-            Box(
-                modifier = Modifier
-                    .size(150.dp)
-                    .background(Color(0xFFFFFDF9), CircleShape)
-                    .border(2.dp, Color(0xFF10B981), CircleShape), // Dengeli durumu belirten yeşil halka
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "$currentDb",
-                        color = darkBrownText,
-                        fontSize = 42.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "dB",
-                        color = mutedGray,
-                        fontSize = 16.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "ORTAM SEVİYESİ • DENGELİ",
-                color = Color(0xFF10B981),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // 2. Gerçek Zamanlı Osiloskop Alanı
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = "GERÇEK ZAMANLI OSİLOSKOP • 44.1 kHz",
-                    color = mutedGray,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Tasarımdaki şık dalgalı kutu
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp)
-                    .background(Color(0xFFFFFDF9), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-                    val width = size.width
-                    val height = size.height
-                    val path = Path()
-
-                    // Canlı hareket eden sinüs dalgası çizimi
-                    path.moveTo(0f, height / 2)
-                    for (x in 0..width.toInt() step 5) {
-                        val y = (height / 2) + sin((x.toFloat() / width * 4 * Math.PI.toFloat()) + phaseShift) * 15f
-                        path.lineTo(x.toFloat(), y)
+            if (micPermissionUiState != MicrophonePermissionUiState.GRANTED) {
+                // Mikrofon izni yokken gerçek ortam ölçümü yerine izin isteme paneli gösterilir
+                MicrophonePermissionRequiredPanel(
+                    uiState = micPermissionUiState,
+                    luxuryGoldBrush = luxuryGoldBrush,
+                    darkBrownText = darkBrownText,
+                    mutedGray = mutedGray,
+                    onRequestPermission = micPermission.requestPermission,
+                    onOpenSettings = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                        context.startActivity(intent)
                     }
+                )
+            } else {
+                // Gerçek zamanlı ortam durumuna göre renk/metin: sessizse yeşil "DENGELİ", gürültülüyse kırmızı "GÜRÜLTÜLÜ"
+                val statusColor = if (isEnvironmentQuiet) Color(0xFF10B981) else Color(0xFFDC2626)
 
-                    drawPath(
-                        path = path,
-                        color = Color(0xFF10B981), // Tasarımdaki yeşil ses izi dalgası
-                        style = Stroke(width = 2.5.dp.toPx())
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // "Ortam sessiz" Onay Kutusu
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF10B981).copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("✓", color = Color(0xFF10B981), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Spacer(modifier = Modifier.width(12.dp))
-                Text("Ortam sessiz - ses analizi için hazır", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Arka plan gürültü tabanı: -84dBFS",
-                color = mutedGray,
-                fontSize = 13.sp
-            )
-
-            Spacer(modifier = Modifier.height(36.dp))
-
-            // Kayda Geç Butonu (Yansımalı Altın Degrade Tasarım)
-            Button(
-                onClick = onNavigateToNext,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(0.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-            ) {
+                // 1. Desibel Ölçüm Çemberi (gerçek mikrofon okumasını gösterir)
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(luxuryGoldBrush)
-                        .padding(horizontal = 16.dp),
+                        .size(150.dp)
+                        .background(Color(0xFFFFFDF9), CircleShape)
+                        .border(2.dp, statusColor, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "$currentDb",
+                            color = darkBrownText,
+                            fontSize = 42.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "dB",
+                            color = mutedGray,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = if (isEnvironmentQuiet) "ORTAM SEVİYESİ • DENGELİ" else "ORTAM SEVİYESİ • GÜRÜLTÜLÜ",
+                    color = statusColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                // 2. Gerçek Zamanlı Osiloskop Alanı
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start
+                ) {
                     Text(
-                        text = "Kayda Geç",
-                        color = Color(0xFF231F1E),
-                        fontSize = 16.sp,
+                        text = "GERÇEK ZAMANLI OSİLOSKOP • 44.1 kHz",
+                        color = mutedGray,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.5.sp
                     )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Tasarımdaki şık dalgalı kutu; dalga genliği artık gerçek mikrofon dB seviyesinden türetiliyor
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .background(Color(0xFFFFFDF9), RoundedCornerShape(14.dp))
+                        .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                        val width = size.width
+                        val height = size.height
+                        val path = Path()
+
+                        // Genlik gerçek dB okumasına göre büyür/küçülür (0 dB'de neredeyse düz çizgi, yüksek dB'de belirgin dalga)
+                        val waveAmplitude = 4f + (currentDb / 90f).coerceIn(0f, 1f) * 26f
+
+                        // Canlı hareket eden sinüs dalgası çizimi
+                        path.moveTo(0f, height / 2)
+                        for (x in 0..width.toInt() step 5) {
+                            val y = (height / 2) + sin((x.toFloat() / width * 4 * Math.PI.toFloat()) + phaseShift) * waveAmplitude
+                            path.lineTo(x.toFloat(), y)
+                        }
+
+                        drawPath(
+                            path = path,
+                            color = statusColor,
+                            style = Stroke(width = 2.5.dp.toPx())
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // "Ortam sessiz / gürültülü" Durum Kutusu
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(statusColor.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                        .border(1.dp, statusColor.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (isEnvironmentQuiet) "✓" else "!", color = statusColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = if (isEnvironmentQuiet) "Ortam sessiz - ses analizi için hazır" else "Ortam gürültülü - daha sessiz bir alan tercih edin",
+                        color = statusColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Mikrofon canlı okuması: $currentDb dB (yaklaşık, cihaza göre değişebilir)",
+                    color = mutedGray,
+                    fontSize = 13.sp
+                )
+
+                Spacer(modifier = Modifier.height(36.dp))
+
+                // Kayda Geç Butonu (Yansımalı Altın Degrade Tasarım)
+                Button(
+                    onClick = onNavigateToNext,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(luxuryGoldBrush)
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Kayda Geç",
+                            color = Color(0xFF231F1E),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
                 }
             }
 

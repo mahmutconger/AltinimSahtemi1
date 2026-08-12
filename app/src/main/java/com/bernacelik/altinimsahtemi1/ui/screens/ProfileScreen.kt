@@ -31,7 +31,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
+import com.bernacelik.altinimsahtemi1.viewmodel.ProfileViewModel
+
+// "Ad Soyad", "E-posta" ve "Telefon" satırlarındaki ✏️ butonlarının hangi alanı düzenleyeceğini belirtir
+private enum class EditableField(val label: String) {
+    NAME("Ad Soyad"), EMAIL("E-posta"), PHONE("Telefon")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,27 +46,31 @@ fun ProfileScreen(
     recordCount: Int = 12,
     isKuyumcu: Boolean = true,
     onNavigateBack: () -> Unit = {},
-    onLogout: () -> Unit = {}
+    onLogout: () -> Unit = {},
+    viewModel: ProfileViewModel = viewModel()
 ) {
     val context = LocalContext.current
 
     val userRole = if (isKuyumcu) "Kuyumcu Üye" else "Bireysel Kullanıcı"
     val groupLabel = if (isKuyumcu) "Kuyumcu" else "Bireysel"
 
-    var name by remember { mutableStateOf("Can Yılmaz") }
-    var email by remember { mutableStateOf("can@ornek.com") }
-    var phone by remember { mutableStateOf("+90 555 123 4567") }
-    var profileImageUri by remember { mutableStateOf<Uri?>(null) }
+    // Ad/e-posta/telefon/profil fotoğrafı artık DataStore'dan okunuyor; süreç kapansa veya ekran döndürülse de kaybolmaz
+    val userProfile by viewModel.userProfile.collectAsState()
     var isTwoFactorEnabled by remember { mutableStateOf(true) }
+
+    // Düzenleme diyaloğu: hangi alanın düzenlendiğini (null = kapalı) ve o an yazılan taslak metni tutar
+    var editingField by remember { mutableStateOf<EditableField?>(null) }
+    var editDialogValue by remember { mutableStateOf("") }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
-        onResult = { uri -> if (uri != null) profileImageUri = uri }
+        onResult = { uri -> if (uri != null) viewModel.updateProfileImage(uri) }
     )
 
-    val bitmap = remember(profileImageUri) {
-        profileImageUri?.let { uri ->
+    val bitmap = remember(userProfile.profileImageUri) {
+        userProfile.profileImageUri?.let { uriString ->
             try {
+                val uri = Uri.parse(uriString)
                 if (Build.VERSION.SDK_INT < 28) {
                     @Suppress("DEPRECATION")
                     MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
@@ -162,12 +173,15 @@ fun ProfileScreen(
                                     .background(Color(0xFF1D1917)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(name.first().uppercase(), color = Color(0xFFF3E5AB), fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = userProfile.name.firstOrNull()?.uppercase() ?: "?",
+                                    color = Color(0xFFF3E5AB), fontSize = 36.sp, fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text(name, color = Color(0xFFF3E5AB), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(userProfile.name, color = Color(0xFFF3E5AB), fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(userRole, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -205,11 +219,20 @@ fun ProfileScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    EditableProfileInfoRow("Ad Soyad", name) { }
+                    EditableProfileInfoRow("Ad Soyad", userProfile.name) {
+                        editingField = EditableField.NAME
+                        editDialogValue = userProfile.name
+                    }
                     HorizontalDivider(color = Color(0xFFD4AF37).copy(alpha = 0.15f))
-                    EditableProfileInfoRow("E-posta", email) { }
+                    EditableProfileInfoRow("E-posta", userProfile.email) {
+                        editingField = EditableField.EMAIL
+                        editDialogValue = userProfile.email
+                    }
                     HorizontalDivider(color = Color(0xFFD4AF37).copy(alpha = 0.15f))
-                    EditableProfileInfoRow("Telefon", phone) { }
+                    EditableProfileInfoRow("Telefon", userProfile.phone) {
+                        editingField = EditableField.PHONE
+                        editDialogValue = userProfile.phone
+                    }
                 }
             }
 
@@ -267,6 +290,51 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(40.dp))
         }
+    }
+
+    // ==================== AD/E-POSTA/TELEFON DÜZENLEME DİYALOĞU ====================
+    // ✏️ butonlarından biri tıklandığında açılır; "Kaydet" ViewModel üzerinden DataStore'a yazar.
+    editingField?.let { field ->
+        AlertDialog(
+            onDismissRequest = { editingField = null },
+            containerColor = Color(0xFFFFFDF9),
+            titleContentColor = Color(0xFF231F1E),
+            textContentColor = Color(0xFF7A7267),
+            title = {
+                Text(text = "${field.label} Düzenle", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFFA67C1E))
+            },
+            text = {
+                OutlinedTextField(
+                    value = editDialogValue,
+                    onValueChange = { editDialogValue = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFFD4AF37),
+                        unfocusedBorderColor = Color(0xFFD4AF37).copy(alpha = 0.4f),
+                        focusedTextColor = Color(0xFF231F1E),
+                        unfocusedTextColor = Color(0xFF231F1E)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (field) {
+                        EditableField.NAME -> viewModel.updateName(editDialogValue)
+                        EditableField.EMAIL -> viewModel.updateEmail(editDialogValue)
+                        EditableField.PHONE -> viewModel.updatePhone(editDialogValue)
+                    }
+                    editingField = null
+                }) {
+                    Text("Kaydet", color = Color(0xFFA67C1E), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingField = null }) {
+                    Text("İptal", color = Color(0xFF7A7267))
+                }
+            }
+        )
     }
 }
 

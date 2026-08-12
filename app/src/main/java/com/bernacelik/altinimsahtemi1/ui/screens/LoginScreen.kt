@@ -1,5 +1,6 @@
 package com.bernacelik.altinimsahtemi1.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,12 +14,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
+import com.bernacelik.altinimsahtemi1.viewmodel.AuthUiState
+import com.bernacelik.altinimsahtemi1.viewmodel.AuthViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,10 +31,31 @@ fun LoginScreen(
     onNavigateBack: () -> Unit,
     onLoginSuccess: () -> Unit,
     onNavigateToGoogleSignIn: () -> Unit,
-    onNavigateToForgotPassword: () -> Unit
+    onNavigateToForgotPassword: () -> Unit,
+    authViewModel: AuthViewModel = viewModel()
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val authUiState by authViewModel.uiState.collectAsState()
+    val isLoading = authUiState is AuthUiState.Loading
+
+    // Firebase'den dönen sonucu bir kereliğine tüket: Success -> HomeScreen'e yönlendir, Error -> Toast göster.
+    // Yalnızca AuthViewModel Success durumu emit ettiğinde yönlendirme yapılır; buton tıklaması ARTIK doğrudan navigasyon tetiklemiyor.
+    LaunchedEffect(authUiState) {
+        when (val state = authUiState) {
+            is AuthUiState.Success -> {
+                onLoginSuccess()
+                authViewModel.consumeState()
+            }
+            is AuthUiState.Error -> {
+                Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
+                authViewModel.consumeState()
+            }
+            else -> Unit
+        }
+    }
 
     // Welcome ve Register ekranlarıyla birebir aynı yansımalı lüks altın gradyanı
     val goldAccentBrush = Brush.horizontalGradient(
@@ -164,7 +190,8 @@ fun LoginScreen(
 
             // Giriş Yap Butonu (Yansımalı Altın Degrade)
             Button(
-                onClick = onLoginSuccess,
+                onClick = { authViewModel.signIn(email, password) },
+                enabled = !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
@@ -179,13 +206,21 @@ fun LoginScreen(
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "GİRİŞ YAP",
-                        color = Color(0xFF231F1E),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = Color(0xFF231F1E),
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(
+                            text = "GİRİŞ YAP",
+                            color = Color(0xFF231F1E),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        )
+                    }
                 }
             }
 
