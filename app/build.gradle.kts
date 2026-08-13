@@ -68,10 +68,17 @@ dependencies {
     // Preferences DataStore (ProfileScreen'deki ad/e-posta/telefon/profil fotoğrafı gibi basit anahtar-değer verilerini kalıcı tutmak için)
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // Firebase Authentication (Email/Password ile kimlik doğrulama)
+    // Firebase (BOM ile sürümleri yönetiyoruz)
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
-    implementation("com.google.firebase:firebase-auth") // KTX eklentileri Ekim 2023'ten beri ana kütüphaneye dahil, ayrı "-ktx" bağımlılığı gerekmiyor
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-storage")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1") // Firebase'in Task<T> döndüren API'lerinde suspend fun ... .await() kullanabilmek için
+
+    // Credential Manager & Google ID (Google ile Giriş için)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 
     // Test Kütüphaneleri (Bunlar kalabilir)
     testImplementation("junit:junit:4.13.2")
