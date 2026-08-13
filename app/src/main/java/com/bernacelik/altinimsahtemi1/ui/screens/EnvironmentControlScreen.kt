@@ -29,9 +29,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.sin
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 import com.bernacelik.altinimsahtemi1.ui.theme.*
 import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
-import kotlin.math.sin
 
 // Ortamın "sessiz/dengeli" sayılacağı yaklaşık dB eşiği (AudioRecorderManager'ın ürettiği göreceli ölçekte)
 private const val AMBIENT_NOISE_THRESHOLD_DB = 55
@@ -54,6 +55,7 @@ fun EnvironmentControlScreen(
     val micPermissionUiState = micPermission.uiState
 
     // Gerçek ortam dB seviyesi: MediaRecorder tabanlı geçici (kaydı diske yazmayan) bir mikrofon oturumundan okunur
+    val userProfile by viewModel.userProfile.collectAsState()
     val currentDb by viewModel.currentDb.collectAsState()
     val isEnvironmentQuiet = currentDb < AMBIENT_NOISE_THRESHOLD_DB
 
@@ -138,27 +140,13 @@ fun EnvironmentControlScreen(
                         )
                     }
 
-                    // Profil Logosu ("C" Harfi)
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(
-                                brush = Brush.linearGradient(listOf(Color(0xFFF3E5AB), Color(0xFFD4AF37))),
-                                shape = CircleShape
-                            )
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1D1917))
-                            .clickable { onNavigateToProfile() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "C",
-                            color = Color(0xFFF3E5AB),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp
-                        )
-                    }
+                    // Profil Logosu
+                    ProfileIconButton(
+                        userProfile = userProfile,
+                        size = 42.dp,
+                        fontSize = 16.sp,
+                        onClick = onNavigateToProfile
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))

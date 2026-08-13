@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
 import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 
 // Kütüphane Veri Modeli - Tamamen korundu
 data class RecordItem(
@@ -37,7 +38,9 @@ data class RecordItem(
     val details: String,
     val color: Color,
     val dateGroup: String, // "BUGÜN" veya "DÜN"
-    val audioFilePath: String? = null // Bu tarama sırasında kaydedilen .m4a dosyasının tam yolu; oynatma için kullanılır
+    val audioFilePath: String? = null, // Bu tarama sırasında kaydedilen .m4a dosyasının tam yolu; oynatma için kullanılır
+    val remoteAudioUrl: String? = null, // Firebase Storage'daki uzak ses dosyası URL'si
+    val isSynced: Boolean = false       // Sunucuya yedeklenip yedeklenmediği bilgisi
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,6 +52,7 @@ fun GoldLibraryScreen(
     onNavigateToProfile: () -> Unit,
     viewModel: MainViewModel = viewModel()
 ) {
+    val userProfile by viewModel.userProfile.collectAsState()
     var searchText by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("Tümü") }
 
@@ -154,27 +158,13 @@ fun GoldLibraryScreen(
                         )
                     }
 
-                    // Profil Logosu ("C" Harfi)
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(
-                                brush = Brush.linearGradient(listOf(Color(0xFFF3E5AB), Color(0xFFD4AF37))),
-                                shape = CircleShape
-                            )
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1D1917))
-                            .clickable { onNavigateToProfile() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "C",
-                            color = Color(0xFFF3E5AB),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp
-                        )
-                    }
+                    // Profil Logosu
+                    ProfileIconButton(
+                        userProfile = userProfile,
+                        size = 42.dp,
+                        fontSize = 16.sp,
+                        onClick = onNavigateToProfile
+                    )
                 }
             }
 

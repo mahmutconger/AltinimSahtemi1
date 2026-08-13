@@ -1,9 +1,9 @@
 package com.bernacelik.altinimsahtemi1.ui.screens
 
-import androidx.compose.animation.core.*
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,38 +14,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.bernacelik.altinimsahtemi1.ui.theme.*
-import kotlinx.coroutines.delay
+import com.bernacelik.altinimsahtemi1.viewmodel.AuthUiState
+import com.bernacelik.altinimsahtemi1.viewmodel.AuthViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun GoogleSignInScreen(
     onSignInSuccess: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    authViewModel: AuthViewModel = viewModel()
 ) {
-    var isLoading by remember { mutableStateOf(false) }
-    var selectedAccount by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val authUiState by authViewModel.uiState.collectAsState()
+    val isLoading = authUiState is AuthUiState.Loading
 
-    // Eğer bir hesap seçildiyse ufak bir yüklenme simülasyonu yapıp ana ekrana yönlendiriyoruz
-    LaunchedEffect(isLoading) {
-        if (isLoading) {
-            delay(1500) // 1.5 saniye yükleniyor animasyonu göster
-            onSignInSuccess()
+    // Firebase Auth State listener
+    LaunchedEffect(authUiState) {
+        when (val state = authUiState) {
+            is AuthUiState.Success -> {
+                onSignInSuccess()
+                authViewModel.consumeState()
+            }
+            is AuthUiState.Error -> {
+                Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
+                authViewModel.consumeState()
+                onCancel() // Geri dön
+            }
+            else -> Unit
         }
     }
 
-    // Yansımalı lüks altın gradyanı
-    val luxuryGoldBrush = Brush.horizontalGradient(
-        colors = listOf(
-            Color(0xFFF3E5AB),
-            Color(0xFFD4AF37),
-            Color(0xFFA67C1E)
-        )
-    )
+    // Google Sign-In tetikle
+    LaunchedEffect(Unit) {
+        launchGoogleSignIn(context, coroutineScope, authViewModel, onCancel)
+    }
 
     val darkBrownText = Color(0xFF231F1E)
     val mutedGray = Color(0xFF7A7267)
@@ -54,195 +70,111 @@ fun GoogleSignInScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF5EFE6)), // Ferah şampanya-krem taban
-        contentAlignment = Alignment.BottomCenter
+        contentAlignment = Alignment.Center
     ) {
-        // Üst Kısım Bilgilendirme Metni
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Top
-        ) {
-            Spacer(modifier = Modifier.height(48.dp))
-            Text(
-                text = "Google ile Güvenli Giriş",
-                color = mutedGray,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center
-            )
-        }
-
-        // Google Giriş Paneli (Lüks Bottom Sheet Tasarımı)
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFDF9)),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
             modifier = Modifier
+                .padding(24.dp)
                 .fillMaxWidth()
                 .wrapContentHeight()
                 .border(
                     width = 1.5.dp,
                     color = Color(0xFFD4AF37).copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    shape = RoundedCornerShape(24.dp)
                 )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                // Panel Üst Çizgisi
+                // Google Logosu Simgesi
                 Box(
                     modifier = Modifier
-                        .size(40.dp, 4.dp)
-                        .background(Color(0xFFD4AF37).copy(alpha = 0.4f), RoundedCornerShape(2.dp))
-                )
+                        .size(54.dp)
+                        .background(Color(0xFFF5EFE6), CircleShape)
+                        .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.4f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("G", color = Color(0xFF4285F4), fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                if (!isLoading) {
-                    // Başlık ve Google Logosu Simgesi
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0xFFF5EFE6), CircleShape)
-                                .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.4f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("G", color = Color(0xFF4285F4), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Bir hesap seçin",
-                            color = darkBrownText,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                CircularProgressIndicator(
+                    color = Color(0xFFD4AF37),
+                    modifier = Modifier.size(36.dp)
+                )
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "altinimsahtemi.com uygulamasına devam etmek için",
-                        color = mutedGray,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
+                Spacer(modifier = Modifier.height(20.dp))
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                Text(
+                    text = "Google Girişi Başlatılıyor",
+                    color = darkBrownText,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
 
-                    // Kullanıcının Seçebileceği Hesaplar Listesi
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // 1. Hesap Seçeneği (Berna'nın hesabı)
-                        AccountRow(
-                            name = "Berna Çelik",
-                            email = "bernacelik@gmail.com",
-                            initial = "B",
-                            brush = luxuryGoldBrush,
-                            onClick = {
-                                selectedAccount = "Berna Çelik"
-                                isLoading = true
-                            }
-                        )
+                Spacer(modifier = Modifier.height(8.dp))
 
-                        // 2. Hesap Seçeneği (Misafir/Alternatif hesap)
-                        AccountRow(
-                            name = "Berna Ödev Hesabı",
-                            email = "berna.celik@ogrenci.com",
-                            initial = "B",
-                            brush = Brush.linearGradient(listOf(Color(0xFF4285F4), Color(0xFF1967D2))),
-                            onClick = {
-                                selectedAccount = "Berna Ödev Hesabı"
-                                isLoading = true
-                            }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(32.dp))
-
-                    // İptal Et Butonu
-                    TextButton(onClick = onCancel) {
-                        Text("İptal Et", color = Color(0xFFDC2626), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                } else {
-                    // Giriş Yapılıyor Yüklenme Ekranı
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(vertical = 40.dp)
-                    ) {
-                        CircularProgressIndicator(color = Color(0xFFD4AF37))
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Text(
-                            text = "$selectedAccount olarak giriş yapılıyor...",
-                            color = darkBrownText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                Text(
+                    text = "Lütfen Google hesabınızı seçin...",
+                    color = mutedGray,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
 }
 
-// Hesap Satırı Bileşeni
-@Composable
-fun AccountRow(
-    name: String,
-    email: String,
-    initial: String,
-    brush: Brush,
-    onClick: () -> Unit
+private fun launchGoogleSignIn(
+    context: android.content.Context,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    authViewModel: AuthViewModel,
+    onCancel: () -> Unit
 ) {
-    val darkBrownText = Color(0xFF231F1E)
-    val mutedGray = Color(0xFF7A7267)
+    val credentialManager = CredentialManager.create(context)
+    // Firebase / Google Cloud Console'daki Web Client ID (google-services.json -> client_type: 3)
+    val webClientId = "948401168902-7nu1145i46lqn9jf4nbbsse9e554rasg.apps.googleusercontent.com"
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFFF5EFE6), RoundedCornerShape(16.dp))
-            .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Profil Dairesi (Degrade Dolgulu)
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .background(brush, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(initial, color = Color(0xFF231F1E), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false) // Kullanıcının tüm Google hesaplarını görmesi için
+        .setServerClientId(webClientId)
+        .setAutoSelectEnabled(false)
+        .build()
+
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+
+    coroutineScope.launch {
+        try {
+            val result = credentialManager.getCredential(context, request)
+            val credential = result.credential
+
+            if (credential is CustomCredential && 
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                val idToken = googleIdTokenCredential.idToken
+                authViewModel.signInWithGoogle(idToken)
+            } else {
+                Toast.makeText(context, "Desteklenmeyen kimlik bilgisi.", Toast.LENGTH_SHORT).show()
+                onCancel()
+            }
+        } catch (e: GetCredentialException) {
+            // Kullanıcı pencereyi kapattıysa veya iptal ettiyse geri dön
+            Log.e("GoogleSignIn", "Google Giriş İptal veya Hata: ${e.message}", e)
+            onCancel()
+        } catch (e: Exception) {
+            Log.e("GoogleSignIn", "Beklenmeyen Hata: ${e.message}", e)
+            onCancel()
         }
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        Column {
-            Text(name, color = darkBrownText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(email, color = mutedGray, fontSize = 13.sp)
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GoogleSignInScreenPreview() {
-    AltinimSahtemi1Theme {
-        GoogleSignInScreen(
-            onSignInSuccess = {},
-            onCancel = {}
-        )
     }
 }

@@ -26,10 +26,12 @@ import androidx.compose.ui.unit.sp
 import com.bernacelik.altinimsahtemi1.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    userProfile: UserProfileData = UserProfileData(),
     onLogout: () -> Unit = {},
     onNavigateToTab: (route: String) -> Unit = {},
     onNavigateToProfile: () -> Unit = {}
@@ -145,25 +147,17 @@ fun SettingsScreen(
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .background(
-                                    brush = Brush.linearGradient(listOf(Color(0xFFF3E5AB), Color(0xFFD4AF37))),
-                                    shape = CircleShape
-                                )
-                                .padding(2.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1D1917)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("C", color = Color(0xFFF3E5AB), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-                        }
+                        ProfileIconButton(
+                            userProfile = userProfile,
+                            size = 46.dp,
+                            fontSize = 18.sp,
+                            onClick = onNavigateToProfile
+                        )
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Can Yılmaz", color = Color(0xFFF3E5AB), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(userProfile.name, color = Color(0xFFF3E5AB), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text("can@ornek.com", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                            Text(userProfile.email, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
                         }
                         Text("➔", color = Color(0xFFF3E5AB), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
