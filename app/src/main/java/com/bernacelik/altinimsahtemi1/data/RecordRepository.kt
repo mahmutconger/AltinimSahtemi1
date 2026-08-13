@@ -17,11 +17,27 @@ class RecordRepository(private val recordDao: RecordDao) {
     val allRecords: Flow<List<RecordItem>> =
         recordDao.getAll().map { entities -> entities.map { it.toRecordItem() } }
 
-    suspend fun addRecord(record: RecordItem) {
-        recordDao.insert(record.toRecordEntity())
+    suspend fun addRecord(record: RecordItem): Int {
+        return recordDao.insert(record.toRecordEntity()).toInt()
     }
 
     suspend fun deleteRecord(record: RecordItem) {
         recordDao.delete(record.toRecordEntity())
+    }
+
+    suspend fun getRecordById(id: Int): RecordItem? {
+        return recordDao.getById(id)?.toRecordItem()
+    }
+
+    suspend fun getUnsyncedRecords(): List<RecordItem> {
+        return recordDao.getUnsyncedRecords().map { it.toRecordItem() }
+    }
+
+    suspend fun updateSyncStatus(id: Int, isSynced: Boolean, remoteAudioUrl: String?) {
+        recordDao.updateSyncStatus(id, isSynced, remoteAudioUrl)
+    }
+
+    suspend fun clearAll() {
+        recordDao.clearAll()
     }
 }

@@ -67,4 +67,13 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun saveProfileImageUri(uri: String) {
         context.userPreferencesDataStore.edit { it[Keys.PROFILE_IMAGE_URI] = uri }
     }
+
+    suspend fun clearProfile() {
+        context.userPreferencesDataStore.edit {
+            it.remove(Keys.NAME)
+            it.remove(Keys.EMAIL)
+            it.remove(Keys.PHONE)
+            it.remove(Keys.PROFILE_IMAGE_URI)
+        }
+    }
 }

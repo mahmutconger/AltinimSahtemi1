@@ -40,8 +40,19 @@ class AudioPlayerManager {
                 onCompletion()
                 true
             }
-            player.prepare() // yerel bir dosya oldugu icin senkron prepare kabul edilebilir
-            player.start()
+            
+            // Eğer dosya yolu internet adresi ise (Firebase Storage URL'si vb.) UI thread'i bloke etmemek için
+            // asenkron hazırlık (prepareAsync) kullanıyoruz. Yerel dosyalar için doğrudan prepare() yeterlidir.
+            if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
+                player.setOnPreparedListener { 
+                    it.start() 
+                }
+                player.prepareAsync()
+            } else {
+                player.prepare()
+                player.start()
+            }
+            
             mediaPlayer = player
             currentFilePath = filePath
         } catch (e: Exception) {
