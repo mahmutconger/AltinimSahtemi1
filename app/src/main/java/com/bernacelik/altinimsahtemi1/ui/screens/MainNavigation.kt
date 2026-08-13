@@ -11,6 +11,8 @@ import androidx.navigation.navArgument
 import com.bernacelik.altinimsahtemi1.ui.theme.AltinimSahtemi1Theme
 import com.bernacelik.altinimsahtemi1.ui.theme.GoldPrimary
 import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
+import com.google.firebase.auth.FirebaseAuth
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 
 @Composable
 fun AppRootWithTheme() {
@@ -22,8 +24,19 @@ fun AppRootWithTheme() {
         val mainViewModel: MainViewModel = viewModel()
         val libraryRecords by mainViewModel.libraryRecords.collectAsState()
         val isKuyumcuUser by mainViewModel.isKuyumcuUser.collectAsState()
+        val userProfile by mainViewModel.userProfile.collectAsState()
 
-        NavHost(navController = navController, startDestination = "welcome") {
+        val performLogout = {
+            FirebaseAuth.getInstance().signOut()
+            mainViewModel.clearLocalRecords()
+            navController.navigate("welcome") { popUpTo("home") { inclusive = true } }
+        }
+
+        val startDestination = remember {
+            if (FirebaseAuth.getInstance().currentUser != null) "home" else "welcome"
+        }
+
+        NavHost(navController = navController, startDestination = startDestination) {
 
             composable("welcome") {
                 WelcomeScreen(
@@ -35,7 +48,11 @@ fun AppRootWithTheme() {
             composable("login") {
                 LoginScreen(
                     onNavigateBack = { navController.popBackStack() },
-                    onLoginSuccess = { navController.navigate("home") { popUpTo("welcome") { inclusive = true } } },
+                    onLoginSuccess = {
+                        mainViewModel.syncFromCloud()
+                        mainViewModel.syncPendingRecords()
+                        navController.navigate("home") { popUpTo("welcome") { inclusive = true } }
+                    },
                     onNavigateToGoogleSignIn = { navController.navigate("google_signin") },
                     onNavigateToForgotPassword = { navController.navigate("forgot_password") }
                 )
@@ -67,8 +84,10 @@ fun AppRootWithTheme() {
                 val isKuyumcuArg = backStackEntry.arguments?.getBoolean("isKuyumcu") ?: false
                 LaunchedEffect(isKuyumcuArg) { mainViewModel.setKuyumcuUser(isKuyumcuArg) }
                 EmailVerificationScreen(
-                    email = "can@ornek.com",
+                    email = FirebaseAuth.getInstance().currentUser?.email ?: "can@ornek.com",
                     onVerifySuccess = {
+                        mainViewModel.syncFromCloud()
+                        mainViewModel.syncPendingRecords()
                         if (isKuyumcuArg) navController.navigate("approval_pending") { popUpTo("email_verification/{isKuyumcu}") { inclusive = true } }
                         else navController.navigate("home") { popUpTo("email_verification/{isKuyumcu}") { inclusive = true } }
                     },
@@ -79,11 +98,11 @@ fun AppRootWithTheme() {
             composable("approval_pending") { ApprovalPendingScreen(businessName = "Can kuyumculuk", taxNumber = "••••4821") }
 
             composable("home") {
-                HomeScreen(libraryRecords, { navController.navigate("session_setup") }, { route -> navigateToTab(navController, route) }, { navController.navigate("profile") })
+                HomeScreen(libraryRecords, userProfile, { navController.navigate("session_setup") }, { route -> navigateToTab(navController, route) }, { navController.navigate("profile") })
             }
 
             composable("session_setup") {
-                SessionSetupScreen({ navController.popBackStack() }, { m, o, s -> navController.navigate("environment_control/$m/$o/$s") }, { navController.navigate("profile") })
+                SessionSetupScreen(userProfile, { navController.popBackStack() }, { m, o, s -> navController.navigate("environment_control/$m/$o/$s") }, { navController.navigate("profile") })
             }
 
             composable(
@@ -176,16 +195,31 @@ fun AppRootWithTheme() {
             // AYARLAR SAYFASI: Dark mode parametreleri kaldırıldı
             composable("settings") {
                 SettingsScreen(
-                    onLogout = { navController.navigate("welcome") { popUpTo("home") { inclusive = true } } },
+                    userProfile = userProfile,
+                    onLogout = { performLogout() },
                     onNavigateToTab = { route -> navigateToTab(navController, route) },
                     onNavigateToProfile = { navController.navigate("profile") }
                 )
             }
 
-            composable("google_signin") { GoogleSignInScreen({ navController.navigate("home") { popUpTo("welcome") { inclusive = true } } }, { navController.popBackStack() }) }
+            composable("google_signin") {
+                GoogleSignInScreen(
+                    onSignInSuccess = {
+                        mainViewModel.syncFromCloud()
+                        mainViewModel.syncPendingRecords()
+                        navController.navigate("home") { popUpTo("welcome") { inclusive = true } }
+                    },
+                    onCancel = { navController.popBackStack() }
+                )
+            }
 
             composable("profile") {
-                ProfileScreen(libraryRecords.size, isKuyumcuUser, { navController.popBackStack() }, { navController.navigate("welcome") { popUpTo("home") { inclusive = true } } })
+                ProfileScreen(
+                    libraryRecords.size,
+                    isKuyumcuUser,
+                    { navController.popBackStack() },
+                    { performLogout() }
+                )
             }
         }
     }

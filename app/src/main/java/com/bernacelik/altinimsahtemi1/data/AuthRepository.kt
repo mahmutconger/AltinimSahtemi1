@@ -27,6 +27,8 @@ interface AuthRepository {
 
     fun signOut()
 
+    suspend fun signInWithGoogle(idToken: String): Result<AuthUser>
+
     // ==================== TODO: GOOGLE İLE GİRİŞ (GOOGLE SIGN-IN) ====================
     // Bu proje şu an GoogleSignInScreen'de sahte (mock) bir hesap seçim listesi kullanıyor ve
     // google-services.json'daki OAuth Web Client ID (client_type: 3) henüz bu akış için bağlanmadı.

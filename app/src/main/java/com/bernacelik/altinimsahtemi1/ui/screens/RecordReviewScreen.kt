@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bernacelik.altinimsahtemi1.ui.theme.*
 import com.bernacelik.altinimsahtemi1.viewmodel.MainViewModel
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 
 @Composable
 fun RecordReviewScreen(
@@ -36,6 +37,7 @@ fun RecordReviewScreen(
     onNavigateToProfile: () -> Unit = {},
     viewModel: MainViewModel = viewModel()
 ) {
+    val userProfile by viewModel.userProfile.collectAsState()
     // Bu ekranda çalınan dosya, henüz Room'a kaydedilmemiş olan taze kayıttır (audioFilePath parametresi)
     val playingFilePath by viewModel.playingFilePath.collectAsState()
     val isAudioPlaying by viewModel.isAudioPlaying.collectAsState()
@@ -107,27 +109,13 @@ fun RecordReviewScreen(
                             )
                         }
 
-                        // Profil Logosu ("C" Harfi)
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .background(
-                                    brush = Brush.linearGradient(listOf(Color(0xFFF3E5AB), Color(0xFFD4AF37))),
-                                    shape = CircleShape
-                                )
-                                .padding(2.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1D1917))
-                                .clickable { onNavigateToProfile() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "C",
-                                color = Color(0xFFF3E5AB),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
-                            )
-                        }
+                        // Profil Logosu
+                        ProfileIconButton(
+                            userProfile = userProfile,
+                            size = 42.dp,
+                            fontSize = 16.sp,
+                            onClick = onNavigateToProfile
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))

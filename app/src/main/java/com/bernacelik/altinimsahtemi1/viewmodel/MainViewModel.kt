@@ -11,6 +11,10 @@ import com.bernacelik.altinimsahtemi1.audio.AudioPlayerManager
 import com.bernacelik.altinimsahtemi1.audio.AudioRecorderManager
 import com.bernacelik.altinimsahtemi1.data.RecordRepository
 import com.bernacelik.altinimsahtemi1.data.local.AppDatabase
+import com.bernacelik.altinimsahtemi1.data.local.UserPreferencesManager
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.flow.map
 import com.bernacelik.altinimsahtemi1.ui.screens.RecordItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,6 +26,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.compose.ui.graphics.toArgb
+import com.bernacelik.altinimsahtemi1.ui.theme.GoldPrimary
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.tasks.await
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -40,6 +49,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppDatabase.getInstance(application.applicationContext).recordDao()
     )
 
+    private val userPreferencesManager = UserPreferencesManager(application.applicationContext)
+
     // ==================== UYGULAMA GENELİ (GLOBAL) DURUMLAR ====================
     // libraryRecords artık bellekte tutulan bir liste değil; Room'daki "records" tablosunu canlı olarak izleyen bir Flow'dur.
     // stateIn: Flow'u StateFlow'a çevirir, son değeri önbelleğe alır ve son abone kaldırıldıktan 5 saniye sonra veritabanı akışını durdurur.
@@ -50,6 +61,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
 
+    val userProfile: StateFlow<UserProfileData> = userPreferencesManager.userProfile
+        .map { localProfile ->
+            val firebaseUser = FirebaseAuth.getInstance().currentUser
+            if (firebaseUser != null) {
+                val displayName = if (localProfile.name == UserProfileData.DEFAULT_NAME) {
+                    firebaseUser.displayName ?: UserProfileData.DEFAULT_NAME
+                } else {
+                    localProfile.name
+                }
+                
+                val email = if (localProfile.email == UserProfileData.DEFAULT_EMAIL) {
+                    firebaseUser.email ?: UserProfileData.DEFAULT_EMAIL
+                } else {
+                    localProfile.email
+                }
+                
+                localProfile.copy(name = displayName, email = email)
+            } else {
+                localProfile
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = UserProfileData()
+        )
+
     private val _isKuyumcuUser = MutableStateFlow(false)
     val isKuyumcuUser: StateFlow<Boolean> = _isKuyumcuUser.asStateFlow()
 
@@ -57,11 +95,159 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isKuyumcuUser.value = isKuyumcu
     }
 
-    // Ekleme artık asenkron: Room işlemleri (Insert) suspend fonksiyon olduğu için viewModelScope içinde çalıştırılır.
-    // id parametresi önemsizdir; gerçek id'yi Room autoGenerate ile kendisi üretir.
+    init {
+        // Eğer kullanıcı zaten giriş yapmışsa, kayıtları senkronize et
+        val currentUser = FirebaseAuth.getInstance().currentUser
+        if (currentUser != null) {
+            syncFromCloud()
+            syncPendingRecords()
+        }
+    }
+
+    // Ekleme artık asenkron: Room işlemleri (Insert) suspend fonksiyon olduğu için yerelde kaydedilir,
+    // ardından Firebase bulut senkronizasyonu başlatılır.
     fun addLibraryRecord(record: RecordItem) {
         viewModelScope.launch {
-            recordRepository.addRecord(record)
+            // 1. Önce yerel veritabanına kaydet ve Room tarafından üretilen ID'yi al
+            val localId = recordRepository.addRecord(record)
+            
+            // 2. Eğer kullanıcı giriş yapmışsa buluta yüklemeyi başlat
+            val currentUser = FirebaseAuth.getInstance().currentUser
+            if (currentUser != null) {
+                val updatedRecord = record.copy(id = localId)
+                uploadRecordToCloud(currentUser.uid, updatedRecord)
+            }
+        }
+    }
+
+    /**
+     * Tek bir kaydı Firebase Storage ve Firestore'a yükler. Başarılı olursa yerelde "isSynced = true" yapar.
+     */
+    private fun uploadRecordToCloud(userId: String, record: RecordItem) {
+        viewModelScope.launch {
+            try {
+                var remoteAudioUrl: String? = record.remoteAudioUrl
+                
+                // 1. Yerel ses dosyası varsa ve henüz yüklenmemişse Storage'a yükle
+                val localPath = record.audioFilePath
+                if (!localPath.isNullOrBlank() && remoteAudioUrl.isNullOrBlank()) {
+                    val localFile = File(localPath)
+                    if (localFile.exists()) {
+                        val storageRef = FirebaseStorage.getInstance().reference
+                            .child("users/$userId/records/${record.id}.m4a")
+                        
+                        storageRef.putFile(android.net.Uri.fromFile(localFile)).await()
+                        remoteAudioUrl = storageRef.downloadUrl.await().toString()
+                    }
+                }
+                
+                // 2. Firestore'a kaydet (Belge ID'si olarak Room'daki benzersiz id'yi kullanıyoruz)
+                val firestoreDb = FirebaseFirestore.getInstance()
+                val recordDoc = firestoreDb.collection("users")
+                    .document(userId)
+                    .collection("records")
+                    .document(record.id.toString())
+                
+                val recordData = hashMapOf(
+                    "id" to record.id,
+                    "material" to record.material,
+                    "objectType" to record.objectType,
+                    "time" to record.time,
+                    "details" to record.details,
+                    "colorArgb" to record.color.toArgb(),
+                    "dateGroup" to record.dateGroup,
+                    "remoteAudioUrl" to remoteAudioUrl,
+                    "isSynced" to true
+                )
+                
+                recordDoc.set(recordData).await()
+                
+                // 3. Yerel veritabanında senkronizasyon durumunu güncelle
+                recordRepository.updateSyncStatus(record.id, isSynced = true, remoteAudioUrl = remoteAudioUrl)
+                Log.d(TAG, "Record successfully synced to cloud: ${record.id}")
+            } catch (e: Exception) {
+                Log.e(TAG, "Cloud sync failed for record ${record.id}", e)
+            }
+        }
+    }
+
+    /**
+     * Henüz buluta yüklenmemiş yerel kayıtları bulur ve sırayla yükler.
+     */
+    fun syncPendingRecords() {
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        viewModelScope.launch {
+            try {
+                val unsynced = recordRepository.getUnsyncedRecords()
+                Log.d(TAG, "Found ${unsynced.size} unsynced records. Starting sync...")
+                for (record in unsynced) {
+                    uploadRecordToCloud(currentUser.uid, record)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to sync pending records", e)
+            }
+        }
+    }
+
+    /**
+     * Kullanıcının buluttaki tüm verilerini çeker ve yerelde olmayanları Room'a kaydeder.
+     */
+    fun syncFromCloud() {
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        viewModelScope.launch {
+            try {
+                val firestoreDb = FirebaseFirestore.getInstance()
+                val snapshot = firestoreDb.collection("users")
+                    .document(currentUser.uid)
+                    .collection("records")
+                    .get()
+                    .await()
+                
+                Log.d(TAG, "Fetched ${snapshot.size()} records from cloud. Checking for new items...")
+                for (doc in snapshot.documents) {
+                    val id = doc.getLong("id")?.toInt() ?: continue
+                    
+                    // Eğer bu ID yerelde yoksa, Room veritabanına ekle
+                    val localRecord = recordRepository.getRecordById(id)
+                    if (localRecord == null) {
+                        val material = doc.getString("material") ?: ""
+                        val objectType = doc.getString("objectType") ?: ""
+                        val time = doc.getString("time") ?: ""
+                        val details = doc.getString("details") ?: ""
+                        val colorArgb = doc.getLong("colorArgb")?.toInt() ?: GoldPrimary.toArgb()
+                        val dateGroup = doc.getString("dateGroup") ?: "BUGÜN"
+                        val remoteAudioUrl = doc.getString("remoteAudioUrl")
+                        
+                        val newRecord = RecordItem(
+                            id = id,
+                            material = material,
+                            objectType = objectType,
+                            time = time,
+                            details = details,
+                            color = androidx.compose.ui.graphics.Color(colorArgb),
+                            dateGroup = dateGroup,
+                            audioFilePath = null, // yeni cihazda yerel dosya yok
+                            remoteAudioUrl = remoteAudioUrl,
+                            isSynced = true
+                        )
+                        recordRepository.addRecord(newRecord)
+                    }
+                }
+                Log.d(TAG, "Cloud sync complete.")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to sync from cloud", e)
+            }
+        }
+    }
+
+    /**
+     * Kullanıcı çıkış yaptığında yerel veritabanındaki kayıtları ve profil bilgilerini temizler.
+     */
+    fun clearLocalRecords() {
+        viewModelScope.launch {
+            recordRepository.clearAll()
+            userPreferencesManager.clearProfile()
+            Log.d(TAG, "Local records and profile cleared successfully.")
         }
     }
 

@@ -22,10 +22,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bernacelik.altinimsahtemi1.ui.theme.*
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 
 @Composable
 fun HomeScreen(
     records: List<RecordItem>,
+    userProfile: UserProfileData,
     onNavigateToSetup: () -> Unit,
     onNavigateToTab: (route: String) -> Unit,
     onNavigateToProfile: () -> Unit
@@ -108,7 +118,7 @@ fun HomeScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Merhaba, Can",
+                                text = "Merhaba, ${userProfile.name}",
                                 color = Color(0xFFF3E5AB),
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
@@ -121,27 +131,13 @@ fun HomeScreen(
                             )
                         }
 
-                        // Sağ üst köşede yansımalı altın çerçeveli "C" harfli profil butonu
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .background(
-                                    brush = Brush.linearGradient(listOf(Color(0xFFF3E5AB), Color(0xFFD4AF37))),
-                                    shape = CircleShape
-                                )
-                                .padding(2.dp) // Çerçeve payı
-                                .clip(CircleShape)
-                                .background(Color(0xFF1D1917))
-                                .clickable { onNavigateToProfile() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "C",
-                                color = Color(0xFFF3E5AB),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp
-                            )
-                        }
+                        // Sağ üst köşede yansımalı altın çerçeveli profil butonu
+                        ProfileIconButton(
+                            userProfile = userProfile,
+                            size = 46.dp,
+                            fontSize = 18.sp,
+                            onClick = onNavigateToProfile
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))

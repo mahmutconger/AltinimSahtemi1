@@ -22,7 +22,9 @@ data class RecordEntity(
     val details: String,
     val colorArgb: Int,
     val dateGroup: String,
-    val audioFilePath: String? = null // Kaydın .m4a dosyasının tam yolu; oynatma (AudioPlayerManager) için kullanılır
+    val audioFilePath: String? = null, // Kaydın .m4a dosyasının tam yolu; oynatma (AudioPlayerManager) için kullanılır
+    val remoteAudioUrl: String? = null, // Firebase Storage'daki uzak ses dosyası URL'si
+    val isSynced: Boolean = false       // Sunucuya yedeklenip yedeklenmediği bilgisi
 )
 
 fun RecordEntity.toRecordItem(): RecordItem = RecordItem(
@@ -33,7 +35,9 @@ fun RecordEntity.toRecordItem(): RecordItem = RecordItem(
     details = details,
     color = Color(colorArgb),
     dateGroup = dateGroup,
-    audioFilePath = audioFilePath
+    audioFilePath = audioFilePath,
+    remoteAudioUrl = remoteAudioUrl,
+    isSynced = isSynced
 )
 
 fun RecordItem.toRecordEntity(): RecordEntity = RecordEntity(
@@ -44,5 +48,7 @@ fun RecordItem.toRecordEntity(): RecordEntity = RecordEntity(
     details = details,
     colorArgb = color.toArgb(),
     dateGroup = dateGroup,
-    audioFilePath = audioFilePath
+    audioFilePath = audioFilePath,
+    remoteAudioUrl = remoteAudioUrl,
+    isSynced = isSynced
 )

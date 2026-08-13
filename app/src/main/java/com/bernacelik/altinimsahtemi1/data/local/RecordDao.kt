@@ -14,11 +14,23 @@ interface RecordDao {
     fun getAll(): Flow<List<RecordEntity>>
 
     @Insert
-    suspend fun insert(record: RecordEntity)
+    suspend fun insert(record: RecordEntity): Long
 
     @Delete
     suspend fun delete(record: RecordEntity)
 
     @Query("DELETE FROM records WHERE id = :recordId")
     suspend fun deleteById(recordId: Int)
+
+    @Query("SELECT * FROM records WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Int): RecordEntity?
+
+    @Query("SELECT * FROM records WHERE isSynced = 0")
+    suspend fun getUnsyncedRecords(): List<RecordEntity>
+
+    @Query("UPDATE records SET isSynced = :isSynced, remoteAudioUrl = :remoteAudioUrl WHERE id = :id")
+    suspend fun updateSyncStatus(id: Int, isSynced: Boolean, remoteAudioUrl: String?)
+
+    @Query("DELETE FROM records")
+    suspend fun clearAll()
 }

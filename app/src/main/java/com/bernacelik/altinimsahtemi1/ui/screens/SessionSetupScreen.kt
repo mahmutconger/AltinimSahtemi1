@@ -20,9 +20,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bernacelik.altinimsahtemi1.ui.theme.*
+import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 
 @Composable
 fun SessionSetupScreen(
+    userProfile: UserProfileData = UserProfileData(),
     onNavigateBack: () -> Unit = {},
     onNavigateToEnvironmentControl: (material: String, objectType: String, surface: String) -> Unit = { _, _, _ -> },
     onNavigateToProfile: () -> Unit = {}
@@ -97,26 +99,12 @@ fun SessionSetupScreen(
                     }
 
                     // Yansımalı altın çerçeveli "C" harfli profil butonu
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(
-                                brush = Brush.linearGradient(listOf(Color(0xFFF3E5AB), Color(0xFFD4AF37))),
-                                shape = CircleShape
-                            )
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1D1917))
-                            .clickable { onNavigateToProfile() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "C",
-                            color = Color(0xFFF3E5AB),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp
-                        )
-                    }
+                    ProfileIconButton(
+                        userProfile = userProfile,
+                        size = 42.dp,
+                        fontSize = 16.sp,
+                        onClick = onNavigateToProfile
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))

@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.tasks.await
 
@@ -59,6 +60,18 @@ class FirebaseAuthRepositoryImpl(
 
     override fun signOut() {
         firebaseAuth.signOut()
+    }
+
+    override suspend fun signInWithGoogle(idToken: String): Result<AuthUser> {
+        return try {
+            val credential = GoogleAuthProvider.getCredential(idToken, null)
+            val authResult = firebaseAuth.signInWithCredential(credential).await()
+            val firebaseUser = authResult.user
+                ?: return Result.failure(IllegalStateException("Google ile giriş yapıldı ama kullanıcı bilgisi alınamadı."))
+            Result.success(firebaseUser.toAuthUser())
+        } catch (e: Exception) {
+            Result.failure(AuthException(mapFirebaseErrorToMessage(e), e))
+        }
     }
 
     private fun FirebaseUser.toAuthUser() = AuthUser(uid = uid, email = email, displayName = displayName)

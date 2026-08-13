@@ -5,8 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-// version 2: RecordEntity'ye audioFilePath alanı eklendi (kayıt oynatma özelliği için)
-@Database(entities = [RecordEntity::class], version = 2, exportSchema = false)
+// version 3: RecordEntity'ye isSynced ve remoteAudioUrl alanları eklendi
+@Database(entities = [RecordEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun recordDao(): RecordDao

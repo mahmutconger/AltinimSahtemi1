@@ -11,14 +11,37 @@ import com.bernacelik.altinimsahtemi1.data.local.UserProfileData
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.google.firebase.auth.FirebaseAuth
 
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
 
     private val userPreferencesManager = UserPreferencesManager(application.applicationContext)
 
-    // DataStore'daki Flow'u StateFlow'a çevirir; ekran her açıldığında en güncel değerle başlar
+    // DataStore'daki akışı Firebase Auth verileriyle harmanlayıp StateFlow'a dönüştürür.
+    // Eğer kullanıcı giriş yapmışsa ve henüz yerel ayar kaydedilmemişse Firebase bilgilerini kullanır.
     val userProfile: StateFlow<UserProfileData> = userPreferencesManager.userProfile
+        .map { localProfile ->
+            val firebaseUser = FirebaseAuth.getInstance().currentUser
+            if (firebaseUser != null) {
+                val displayName = if (localProfile.name == UserProfileData.DEFAULT_NAME) {
+                    firebaseUser.displayName ?: UserProfileData.DEFAULT_NAME
+                } else {
+                    localProfile.name
+                }
+                
+                val email = if (localProfile.email == UserProfileData.DEFAULT_EMAIL) {
+                    firebaseUser.email ?: UserProfileData.DEFAULT_EMAIL
+                } else {
+                    localProfile.email
+                }
+                
+                localProfile.copy(name = displayName, email = email)
+            } else {
+                localProfile
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
