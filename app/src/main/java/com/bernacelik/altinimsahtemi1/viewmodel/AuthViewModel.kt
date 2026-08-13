@@ -59,6 +59,16 @@ class AuthViewModel(
         _uiState.value = AuthUiState.Idle
     }
 
+    fun signInWithGoogle(idToken: String) {
+        _uiState.value = AuthUiState.Loading
+        viewModelScope.launch {
+            authRepository.signInWithGoogle(idToken).fold(
+                onSuccess = { user -> _uiState.value = AuthUiState.Success(user) },
+                onFailure = { error -> _uiState.value = AuthUiState.Error(error.message ?: "Google ile giriş başarısız oldu.") }
+            )
+        }
+    }
+
     /**
      * Success/Error durumu bir kez tüketildikten (yönlendirme yapıldıktan ya da Toast gösterildikten)
      * sonra ekranı Idle'a döndürür. Bu olmadan, kullanıcı aynı hatalı bilgilerle tekrar denediğinde
