@@ -79,7 +79,8 @@ class AuthViewModel(
     }
 
     private fun validateInput(email: String, password: String): Boolean {
-        if (email.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+        val trimmedEmail = email.trim()
+        if (trimmedEmail.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
             _uiState.value = AuthUiState.Error("Lütfen geçerli bir e-posta adresi girin.")
             return false
         }

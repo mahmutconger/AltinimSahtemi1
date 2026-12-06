@@ -158,7 +158,7 @@ fun RegisterScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
-                placeholder = { Text("ornek@mail.com", color = mutedGray) },
+                placeholder = { Text("example@mail.com", color = mutedGray) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color(0xFFFFFDF9),
                     unfocusedContainerColor = Color(0xFFFFFDF9),

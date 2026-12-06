@@ -30,6 +30,7 @@ import com.bernacelik.altinimsahtemi1.viewmodel.AuthViewModel
 fun LoginScreen(
     onNavigateBack: () -> Unit,
     onLoginSuccess: () -> Unit,
+    onNavigateToRegister: () -> Unit,
     onNavigateToGoogleSignIn: () -> Unit,
     onNavigateToForgotPassword: () -> Unit,
     authViewModel: AuthViewModel = viewModel()
@@ -137,7 +138,7 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
-                placeholder = { Text("can@ornek.com", color = mutedGray) },
+                placeholder = { Text("example@mail.com", color = mutedGray) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color(0xFFFFFDF9),
                     unfocusedContainerColor = Color(0xFFFFFDF9),
@@ -263,6 +264,23 @@ fun LoginScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Kayıt Ol Yönlendirmesi
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(text = "Hesabınız yok mu? ", color = mutedGray, fontSize = 14.sp)
+                Text(
+                    text = "Kayıt Ol",
+                    color = Color(0xFFA67C1E),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.clickable { onNavigateToRegister() }
+                )
+            }
+
             Spacer(modifier = Modifier.height(30.dp))
         }
     }
@@ -275,6 +293,7 @@ fun LoginScreenPreview() {
     LoginScreen(
         onNavigateBack = {},
         onLoginSuccess = {},
+        onNavigateToRegister = {},
         onNavigateToGoogleSignIn = {},
         onNavigateToForgotPassword = {}
     )

@@ -53,6 +53,7 @@ fun AppRootWithTheme() {
                         mainViewModel.syncPendingRecords()
                         navController.navigate("home") { popUpTo("welcome") { inclusive = true } }
                     },
+                    onNavigateToRegister = { navController.navigate("register") },
                     onNavigateToGoogleSignIn = { navController.navigate("google_signin") },
                     onNavigateToForgotPassword = { navController.navigate("forgot_password") }
                 )
@@ -69,10 +70,14 @@ fun AppRootWithTheme() {
                 RegisterScreen(
                     onNavigateBack = { navController.popBackStack() },
                     onRegisterSuccess = { registeredName, registeredEmail, isJeweler ->
-                        // Firebase hesabı AuthViewModel/FirebaseAuthRepositoryImpl içinde zaten oluşturuldu;
-                        // burada sadece uygulama içi rol bilgisiyle bir sonraki adıma geçiliyor.
                         mainViewModel.setKuyumcuUser(isJeweler)
-                        navController.navigate("email_verification/$isJeweler") { popUpTo("register") { inclusive = true } }
+                        mainViewModel.syncFromCloud()
+                        mainViewModel.syncPendingRecords()
+                        if (isJeweler) {
+                            navController.navigate("approval_pending") { popUpTo("welcome") { inclusive = true } }
+                        } else {
+                            navController.navigate("home") { popUpTo("welcome") { inclusive = true } }
+                        }
                     }
                 )
             }
